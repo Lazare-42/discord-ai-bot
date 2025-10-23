@@ -26,8 +26,8 @@
     "libsodium",
     "livecrawl",
     "grok",
-    "gork",
-    "imgork",
+    "Zbababa",
+    "imZbababa",
     "dalle",
     "dall",
     "arcas",
@@ -44,7 +44,6 @@
     "webpackChunkdiscord",
     "Lazare",
     "Rossillon",
-    "Vexa",
     "Mickael",
     "meetingbaas",
     "Hostable",
@@ -52,6 +51,9 @@
     "Millis",
     "plainto",
     "tsquery",
-    "zset"
+    "zset",
+    "Zbababa",
+    "Vexa",
+    "Gork"
   ]
 }
