@@ -1,12 +1,12 @@
 import { keywords, messageThreshold } from '@/config';
+import { storeMessage } from '@/lib/database/messages';
 import { ratelimit, redisKeys } from '@/lib/kv';
-import { addMemory } from '@/lib/pinecone/queries';
 import { getMessagesByChannel } from '@/lib/queries';
 import { buildChatContext } from '@/utils/context';
 import {
-  resetMessageCount,
   checkMessageQuota,
   handleMessageCount,
+  resetMessageCount,
 } from '@/utils/message-rate-limiter';
 import { Message } from 'discord.js-selfbot-v13';
 import { assessRelevance } from './utils/relevance';
@@ -14,9 +14,9 @@ import { generateResponse } from './utils/respond';
 
 import { createLogger } from '@/lib/logger';
 
+import { handleFetchMessages } from '@/handlers/fetch-messages-handler';
 import { logReply } from '@/utils/log';
 import { getTrigger } from '@/utils/triggers';
-import type { ToolCallPart } from 'ai';
 
 const logger = createLogger('events:message');
 
@@ -31,7 +31,7 @@ async function canReply(ctxId: string): Promise<boolean> {
   return success;
 }
 
-async function onSuccess(message: Message, toolCalls: ToolCallPart[]) {
+async function onSuccess(message: Message) {
   const messages = await getMessagesByChannel({
     channel: message.channel,
     limit: 5,
@@ -62,7 +62,26 @@ export async function execute(message: Message) {
   if (message.author.bot) return;
   if (message.author.id === message.client.user?.id) return;
 
+  // Store message in PostgreSQL database
+  try {
+    await storeMessage(message);
+  } catch (error) {
+    logger.error(
+      { error, messageId: message.id },
+      'Failed to store message in database'
+    );
+    // Continue processing even if database storage fails
+  }
+
   const { content, client, guild, author } = message;
+
+  // Handle !fetch-messages command
+  if (content.startsWith('!fetch-messages')) {
+    const args = content.slice('!fetch-messages'.length).trim().split(/\s+/);
+    await handleFetchMessages(message, args);
+    return;
+  }
+
   const isDM = !guild;
   const ctxId = isDM ? `dm:${author.id}` : guild.id;
 
@@ -74,14 +93,14 @@ export async function execute(message: Message) {
   if (trigger.type) {
     await resetMessageCount(ctxId);
     logger.info(`[${ctxId}] Triggered by ${trigger.type}`, {
-      message: `${author.username}: ${content}`
+      message: `${author.username}: ${content}`,
     });
 
     const { messages, hints } = await buildChatContext(message);
     const result = await generateResponse(message, messages, hints);
     logReply(ctxId, author.username, result, 'trigger');
     if (result.success && result.toolCalls) {
-      await onSuccess(message, result.toolCalls);
+      await onSuccess(message);
     }
     return;
   }
@@ -89,7 +108,9 @@ export async function execute(message: Message) {
   const { count: idleCount, hasQuota } = await checkMessageQuota(ctxId);
 
   if (!hasQuota) {
-    logger.debug(`[${ctxId}] Quota exhausted (${idleCount}/${messageThreshold})`);
+    logger.debug(
+      `[${ctxId}] Quota exhausted (${idleCount}/${messageThreshold})`
+    );
     return;
   }
 
@@ -99,9 +120,12 @@ export async function execute(message: Message) {
     messages,
     hints
   );
-  logger.info({ reason, probability, message: `${author.username}: ${content}` }, `[${ctxId}] Relevance check`);
+  logger.info(
+    { reason, probability, message: `${author.username}: ${content}` },
+    `[${ctxId}] Relevance check`
+  );
 
-  const willReply = probability > 0.5;
+  const willReply = probability > 0.999;
   await handleMessageCount(ctxId, willReply);
 
   if (!willReply) {
@@ -110,7 +134,7 @@ export async function execute(message: Message) {
   }
 
   logger.info(`[${ctxId}] Replying (relevance: ${probability.toFixed(2)})`, {
-    message: `${author.username}: ${content}`
+    message: `${author.username}: ${content}`,
   });
   const result = await generateResponse(message, messages, hints);
   logReply(ctxId, author.username, result, 'relevance');

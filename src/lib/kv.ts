@@ -1,12 +1,53 @@
 import { env } from '@/env';
 import IORedis from 'ioredis';
+import { createLogger } from './logger';
 
+const logger = createLogger('redis');
 const PREFIX = env.NODE_ENV === 'development' ? 'beta:discord' : 'discord';
 
 // Plain Redis client using REDIS_URL (e.g., redis://:password@host:6379/0)
 export const redis = new IORedis(env.REDIS_URL, {
   lazyConnect: true,
   maxRetriesPerRequest: 3,
+  retryStrategy: (times) => {
+    // Stop retrying after 3 attempts to avoid infinite reconnection loops
+    if (times > 3) {
+      logger.debug('Redis max retry attempts reached, giving up');
+      return null; // Stop retrying
+    }
+    return Math.min(times * 50, 500); // Retry delay in ms
+  },
+  enableOfflineQueue: false, // Don't queue commands when disconnected
+  showFriendlyErrorStack: false,
+});
+
+// Handle Redis errors to prevent unhandled error events
+redis.on('error', (err) => {
+  // Silently handle errors - Redis is optional for this bot
+  logger.debug(
+    'Redis error (proceeding without cache):',
+    err.message || 'Connection failed'
+  );
+});
+
+redis.on('connect', () => {
+  logger.info('Redis connected successfully');
+});
+
+redis.on('ready', () => {
+  logger.debug('Redis ready');
+});
+
+redis.on('close', () => {
+  logger.debug('Redis connection closed');
+});
+
+redis.on('reconnecting', () => {
+  logger.debug('Redis reconnecting...');
+});
+
+redis.on('end', () => {
+  logger.debug('Redis connection ended');
 });
 
 // Simple sliding window rate limiter using Redis Sorted Sets
@@ -15,7 +56,9 @@ const WINDOW_SECONDS = 30;
 const WINDOW_LIMIT = 30;
 
 export const ratelimit = {
-  async limit(key: string): Promise<{ success: boolean; remaining?: number; reset?: number }> {
+  async limit(
+    key: string
+  ): Promise<{ success: boolean; remaining?: number; reset?: number }> {
     const now = Date.now();
     const windowStart = now - WINDOW_SECONDS * 1000;
     const zsetKey = `${PREFIX}:rl:${key}`;

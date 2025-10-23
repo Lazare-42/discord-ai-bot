@@ -24,12 +24,14 @@ export const env = createEnv({
     // Redis (standard Redis URL, e.g. redis://:password@host:6379/0)
     REDIS_URL: z.string().min(1),
     // AssemblyAI
-    DEEPGRAM_API_KEY: z.string().min(1),
+    //DEEPGRAM_API_KEY: z.string().min(1),
     // Exa
-    EXA_API_KEY: z.string().min(1),
+    //EXA_API_KEY: z.string().min(1),
     // Pinecone
     PINECONE_API_KEY: z.string().min(1),
     PINECONE_INDEX: z.string().min(1),
+    // PostgreSQL
+    POSTGRES_URL: z.string().min(1),
   },
 
   /**

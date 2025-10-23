@@ -7,15 +7,14 @@ import { react } from '@/lib/ai/tools/react';
 import { reply } from '@/lib/ai/tools/reply';
 import { report } from '@/lib/ai/tools/report';
 import { searchMemories } from '@/lib/ai/tools/search-memories';
-import { skip } from '@/lib/ai/tools/skip';
 import { searchWeb } from '@/lib/ai/tools/search-web';
+import { skip } from '@/lib/ai/tools/skip';
 import { startDM } from '@/lib/ai/tools/start-dm';
 import { addMemory } from '@/lib/pinecone/queries';
 import type { RequestHints } from '@/types';
 import type { ModelMessage } from 'ai';
-import { generateText, hasToolCall, stepCountIs, tool } from 'ai';
+import { generateText, hasToolCall, stepCountIs } from 'ai';
 import type { Message } from 'discord.js-selfbot-v13';
-import { z } from 'zod/v4';
 
 export async function generateResponse(
   msg: Message,

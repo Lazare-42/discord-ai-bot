@@ -1,5 +1,6 @@
 import { env } from '@/env';
 import { events } from '@/events';
+import { closePool, testConnection } from '@/lib/database';
 import { redis } from '@/lib/kv';
 import { createLogger } from '@/lib/logger';
 import { beginStatusUpdates } from '@/utils/status';
@@ -14,14 +15,32 @@ client.once('ready', async () => {
   logger.info('Bot is ready!');
   // Ensure Redis connection is established and healthy
   try {
-    if (!redis.status || redis.status === 'end') {
+    if (!redis.status || redis.status === 'end' || redis.status === 'close') {
       await redis.connect();
     }
-    const pong = await redis.ping();
-    logger.info(`Redis connected (PING -> ${pong})`);
+    if (redis.status === 'ready') {
+      const pong = await redis.ping();
+      logger.info(`Redis connected (PING -> ${pong})`);
+    }
   } catch (err) {
     logger.warn({ err }, 'Redis connection failed; proceeding without cache');
   }
+
+  // Test PostgreSQL connection
+  try {
+    const dbConnected = await testConnection();
+    if (!dbConnected) {
+      logger.warn(
+        'PostgreSQL connection failed; message storage will not work'
+      );
+    }
+  } catch (err) {
+    logger.warn(
+      { err },
+      'PostgreSQL connection failed; message storage will not work'
+    );
+  }
+
   await beginStatusUpdates(client);
 });
 
@@ -72,6 +91,13 @@ async function shutdown(signal: string) {
         // Ignore errors during forced disconnect
       }
     }
+
+    // Close PostgreSQL connection pool
+    try {
+      await closePool();
+    } catch (e) {
+      logger.warn({ e }, 'Error closing PostgreSQL connection pool');
+    }
   } finally {
     process.exit(0);
   }
@@ -82,6 +108,12 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('beforeExit', () => {
   // Best-effort close without forcing process exit
   if (redis.status && redis.status !== 'end') {
-    redis.quit().catch(() => redis.disconnect());
+    redis.quit().catch(() => {
+      try {
+        redis.disconnect();
+      } catch {
+        // Ignore errors during forced disconnect on exit
+      }
+    });
   }
 });
